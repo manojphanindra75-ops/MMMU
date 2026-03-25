@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GlobalLocalDub - AI Dubbing Assistant</title>
+    <style>
+        /* ================= THEMES & VARIABLES ================= */
+        :root {
+            /* Changed from black to a deep indigo/blue */
+            --bg-color: #1a1a3a; 
+            --glass-bg: rgba(40, 40, 80, 0.4);
+            --glass-border: rgba(255, 255, 255, 0.2);
+            --primary-accent: #6b4cff;
+            --text-main: #ffffff;
+            --text-muted: #cbd5e1;
+            --wave-idle: #6b4cff;
+            --wave-listening: #ef4444;
+            --wave-processing: #3b82f6;
+            --wave-speaking: #ec4899;
+        }
+
+        [data-theme="cyberpunk"] {
+            /* Changed from black to deep violet */
+            --bg-color: #2b0c4a; 
+            --glass-bg: rgba(60, 20, 90, 0.6);
+            --primary-accent: #00ffcc;
+            --wave-idle: #00ffcc;
+            --wave-processing: #ff00ff;
+        }
+
+        [data-theme="emerald"] {
+            /* Changed from black to deep forest green */
+            --bg-color: #06402b; 
+            --glass-bg: rgba(15, 70, 40, 0.5);
+            --primary-accent: #10b981;
+            --wave-idle: #10b981;
+            --wave-processing: #fbbf24;
+        }
+
+        /* ================= GLOBAL BASE ================= */
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        
+       body {
+            background-color: var(--bg-color);
+            background-image: radial-gradient(circle at center, rgba(255,255,255,0.08) 0%, transparent 70%);
+            background-size: 150vw 150vh;
+            color: var(--text-main);
+            min-height: 100vh; /* Allows the page to stretch */
+            overflow-x: hidden; /* Hides left/right scrolling */
+            overflow-y: auto; /* Turns on up/down scrolling */
+            transition: background-position 0.1s ease-out, background-color 0.5s ease;
+        }
+
+        /* ================= ONBOARDING OVERLAY ================= */
+        #onboarding {
+            position: fixed; inset: 0; z-index: 9999;
+            background: rgba(30, 30, 60, 0.85); backdrop-filter: blur(20px);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.5s;
+        }
+        .step { display: none; text-align: center; }
+        .step.active { display: block; animation: fadeIn 0.5s ease; }
+        .step h1 { font-size: 3.5rem; margin-bottom: 20px; color: #ffffff; text-shadow: 0 0 10px var(--primary-accent); font-weight: bold;}
+        .btn {
+            background: var(--primary-accent); color: white; border: none;
+            padding: 10px 20px; border-radius: 8px; cursor: pointer;
+            font-size: 1rem; margin-top: 15px; transition: transform 0.2s;
+        }
+        .btn:hover { transform: translateY(-2px); }
+
+        /* ================= MAIN LAYOUT ================= */
+        .app-container {
+            display: grid;
+            grid-template-columns: 280px 1fr 320px;
+            height: 100vh;
+            gap: 20px; padding: 20px;
+        }
+
+        .pane {
+            background: var(--glass-bg);
+            backdrop-filter: blur(16px);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            padding: 20px;
+            display: flex; flex-direction: column;
+        }
+
+        /* ================= SIDEBAR ================= */
+        .sidebar h2 { font-size: 1.2rem; margin-bottom: 15px; border-bottom: 1px solid var(--glass-border); padding-bottom: 10px; }
+        .grid-selector { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+        .grid-item {
+            background: rgba(255,255,255,0.1); border: 1px solid var(--glass-border);
+            padding: 10px; border-radius: 8px; text-align: center; cursor: pointer;
+            transition: 0.3s; font-weight: 500;
+        }
+        .grid-item.active, .grid-item:hover { background: var(--primary-accent); border-color: var(--primary-accent); }
+        
+        .custom-bg-upload { margin-top: auto; }
+        .custom-bg-upload input { display: none; }
+        .custom-bg-upload label { display: block; text-align: center; background: rgba(255,255,255,0.2); padding: 10px; border-radius: 8px; cursor: pointer; }
+
+        /* ================= CENTER CHAT ================= */
+        .center-chat { position: relative; }
+        .app-title-header { text-align: center; font-size: 2rem; font-weight: bold; color: white; margin-bottom: 10px; text-shadow: 0px 0px 8px var(--primary-accent); }
+        .visualizer-container { height: 160px; display: flex; justify-content: center; align-items: center; border-bottom: 1px solid var(--glass-border); margin-bottom: 15px; }
+        
+        /* Hollow Wave SVG Animation */
+        .hollow-wave circle { fill: none; stroke-width: 3; stroke: var(--wave-idle); transition: stroke 0.5s ease; }
+        .hollow-wave.idle circle { animation: drift 4s infinite alternate ease-in-out; }
+        .hollow-wave.listening circle { stroke: var(--wave-listening); animation: pulse 1s infinite alternate; }
+        .hollow-wave.processing circle { stroke: var(--wave-processing); stroke-dasharray: 20, 10; animation: spin 1s linear infinite; }
+        .hollow-wave.speaking circle { stroke: var(--wave-speaking); animation: ripple 0.5s infinite alternate ease-in-out; }
+
+        .chat-history { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; padding-right: 10px; margin-bottom: 15px;}
+        .msg { padding: 12px 16px; border-radius: 12px; max-width: 80%; line-height: 1.5; font-size: 1.05rem;}
+        .msg.user { align-self: flex-end; background: var(--primary-accent); }
+        .msg.ai { align-self: flex-start; background: rgba(255,255,255,0.15); border: 1px solid var(--glass-border); }
+        .ai-category { font-size: 0.8rem; color: #a5b4fc; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold;}
+
+        .input-area { display: flex; gap: 10px; }
+        .input-area input { flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--glass-border); color: white; padding: 12px; border-radius: 8px; outline: none; font-size: 1rem;}
+        .input-area input::placeholder { color: #cbd5e1; }
+        .mic-btn { background: rgba(255,255,255,0.2); border: 1px solid var(--glass-border); color: white; width: 45px; border-radius: 8px; cursor: pointer; font-size: 1.2rem; }
+        .mic-btn.active { background: var(--wave-listening); border-color: var(--wave-listening); }
+
+        /* ================= RIGHT PANE ================= */
+        .vision-portal {
+            height: 150px; border: 2px dashed var(--glass-border); border-radius: 12px;
+            display: flex; align-items: center; justify-content: center; color: var(--text-muted);
+            margin-bottom: 20px; cursor: pointer; text-align: center; padding: 10px; transition: 0.3s;
+        }
+        .vision-portal.dragover { background: rgba(255,255,255,0.2); border-color: var(--primary-accent); }
+        .vision-preview { max-width: 100%; max-height: 100%; display: none; border-radius: 8px;}
+
+        .trending-card { background: rgba(255,255,255,0.1); padding: 15px; border-radius: 8px; margin-bottom: 10px; cursor: pointer; border: 1px solid var(--glass-border); transition: 0.2s;}
+        .trending-card:hover { border-color: var(--primary-accent); transform: translateX(-5px); background: rgba(255,255,255,0.2);}
+
+        /* ================= ANIMATIONS ================= */
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes drift { 0% { transform: scale(0.95); } 100% { transform: scale(1.05); } }
+        @keyframes pulse { 0% { transform: scale(0.9); opacity: 0.7; } 100% { transform: scale(1.2); opacity: 1; } }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes ripple { 0% { r: 30; opacity: 1; } 100% { r: 60; opacity: 0; } }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="onboarding">
+        <div class="step active" id="step1">
+            <h1>GlobalLocalDub</h1>
+            <p style="font-size: 1.2rem; margin-bottom: 10px;">Your AI Technical Translation & Dubbing Suite</p>
+            <button class="btn" onclick="nextStep(2)">Initialize Workspace</button>
+        </div>
+        <div class="step" id="step2">
+            <h1>Select Target Dubbing Language</h1>
+            <div class="grid-selector" style="max-width: 400px; margin: 20px auto;">
+                <div class="grid-item active" onclick="setInitialLang('English', this)">English (Default)</div>
+                <div class="grid-item" onclick="setInitialLang('Hindi', this)">Hindi</div>
+                <div class="grid-item" onclick="setInitialLang('Spanish', this)">Spanish</div>
+                <div class="grid-item" onclick="setInitialLang('French', this)">French</div>
+            </div>
+            <button class="btn" onclick="completeOnboarding()">Ready to Dub</button>
+        </div>
+    </div>
+
+    <div class="app-container">
+        
+        <div class="pane sidebar">
+            <h2>Themes</h2>
+            <div class="grid-selector">
+                <div class="grid-item active" onclick="setTheme('ethereal', this)">Ethereal</div>
+                <div class="grid-item" onclick="setTheme('cyberpunk', this)">Cyberpunk</div>
+                <div class="grid-item" onclick="setTheme('emerald', this)">Emerald</div>
+            </div>
+
+            <h2>Target Language</h2>
+            <div class="grid-selector" id="lang-selector">
+                <div class="grid-item active" data-val="English">English</div>
+                <div class="grid-item" data-val="Hindi">Hindi</div>
+                <div class="grid-item" data-val="Spanish">Spanish</div>
+                <div class="grid-item" data-val="French">French</div>
+            </div>
+
+           <h2>Voice Persona (Murf IDs)</h2>
+            <div class="grid-selector" id="voice-selector">
+                <div class="grid-item active" data-val="en-US-marcus">Tech Male (Marcus)</div>
+                <div class="grid-item" data-val="en-US-natalie">Tech Female (Natalie)</div>
+            </div>
+
+            <button class="btn" style="width: 100%; background: rgba(239,68,68,0.8); color: white;" onclick="resetSession()">Reset Session</button>
+
+            <div class="custom-bg-upload">
+                <label for="bg-upload">Upload Custom Background</label>
+                <input type="file" id="bg-upload" accept="image/*">
+            </div>
+        </div>
+
+        <div class="pane center-chat">
+            <div class="app-title-header">GlobalLocalDub</div>
+            <div class="visualizer-container">
+                <svg class="hollow-wave idle" width="150" height="150" viewBox="0 0 150 150" id="ai-vis">
+                    <circle cx="75" cy="75" r="40" />
+                    <circle cx="75" cy="75" r="55" stroke-opacity="0.5" />
+                    <circle cx="75" cy="75" r="70" stroke-opacity="0.2" />
+                </svg>
+            </div>
+            
+            <div class="chat-history" id="chat-box">
+                </div>
+
+            <div class="input-area">
+                <button class="mic-btn" id="mic-btn">🎙</button>
+                <input type="text" id="user-input" placeholder="Paste script excerpt or ask for translation advice..." onkeypress="handleEnter(event)">
+                <button class="btn" style="margin-top:0;" onclick="sendMessage()">Send</button>
+            </div>
+        </div>
+
+        <div class="pane right-panel">
+            <h2>Vision Portal</h2>
+            <div class="vision-portal" id="drop-zone">
+                <span id="drop-text">Drag & Drop code snippet (Image/Screenshot)</span>
+                <img id="img-preview" class="vision-preview">
+            </div>
+
+            <h2>Trending Topics</h2>
+            <div class="trending-card" onclick="fillInput('How do I dub an async/await explanation in Spanish?')">
+                <strong>Async/Await translation</strong><br>
+                <small>Keeping pacing natural in Spanish.</small>
+            </div>
+            <div class="trending-card" onclick="fillInput('Translate this Python list comprehension to Hindi script.')">
+                <strong>Python List Comprehensions</strong><br>
+                <small>Hindi nomenclature for arrays.</small>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // ================= GLOBAL STATE =================
+        let currentLang = 'English';
+        let currentVoice = 'en-US-marcus';
+        let base64Image = null;
+        let isRecording = false;
+
+        // ================= PARALLAX BACKGROUND =================
+        document.addEventListener('mousemove', (e) => {
+            const x = (e.clientX / window.innerWidth) * 100;
+            const y = (e.clientY / window.innerHeight) * 100;
+            document.body.style.backgroundPosition = `${x}% ${y}%`;
+        });
+
+        // ================= ONBOARDING =================
+        if(localStorage.getItem('onboardingComplete')) {
+            document.getElementById('onboarding').style.display = 'none';
+        }
+        function nextStep(step) {
+            document.querySelectorAll('.step').forEach(el => el.classList.remove('active'));
+            document.getElementById('step' + step).classList.add('active');
+        }
+        function setInitialLang(lang, el) {
+            currentLang = lang;
+            el.parentElement.querySelectorAll('.grid-item').forEach(i => i.classList.remove('active'));
+            el.classList.add('active');
+            updateSidebarSelectors('lang-selector', lang);
+        }
+        function completeOnboarding() {
+            localStorage.setItem('onboardingComplete', 'true');
+            document.getElementById('onboarding').style.opacity = '0';
+            setTimeout(() => document.getElementById('onboarding').style.display = 'none', 500);
+        }
+
+        // ================= SIDEBAR LOGIC =================
+        function setTheme(theme, el) {
+            document.body.setAttribute('data-theme', theme);
+            el.parentElement.querySelectorAll('.grid-item').forEach(i => i.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        document.getElementById('bg-upload').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if(file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    document.body.style.backgroundImage = `url(${e.target.result})`;
+                    document.body.style.backgroundSize = 'cover';
+                    localStorage.setItem('customBg', e.target.result);
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        if(localStorage.getItem('customBg')) {
+            document.body.style.backgroundImage = `url(${localStorage.getItem('customBg')})`;
+            document.body.style.backgroundSize = 'cover';
+        }
+
+        // Grid Selection Logic
+        document.querySelectorAll('.grid-item').forEach(item => {
+            item.addEventListener('click', function() {
+                const parentId = this.parentElement.id;
+                if(!parentId) return; // Skip themes
+                
+                this.parentElement.querySelectorAll('.grid-item').forEach(i => i.classList.remove('active'));
+                this.classList.add('active');
+
+                if(parentId === 'lang-selector') currentLang = this.getAttribute('data-val');
+                if(parentId === 'voice-selector') currentVoice = this.getAttribute('data-val');
+            });
+        });
+
+        function updateSidebarSelectors(id, val) {
+            const container = document.getElementById(id);
+            container.querySelectorAll('.grid-item').forEach(i => {
+                i.classList.remove('active');
+                if(i.getAttribute('data-val') === val) i.classList.add('active');
+            });
+        }
+
+        // ================= DRAG & DROP VISION =================
+        const dropZone = document.getElementById('drop-zone');
+        const imgPreview = document.getElementById('img-preview');
+        const dropText = document.getElementById('drop-text');
+
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const file = e.dataTransfer.files[0];
+            if(file && file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    base64Image = e.target.result;
+                    imgPreview.src = base64Image;
+                    imgPreview.style.display = 'block';
+                    dropText.style.display = 'none';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // ================= SPEECH TO TEXT =================
+        const micBtn = document.getElementById('mic-btn');
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if(SpeechRecognition) {
+            const recognition = new SpeechRecognition();
+            recognition.continuous = false;
+            
+            micBtn.addEventListener('click', () => {
+                if(isRecording) { recognition.stop(); return; }
+                recognition.start();
+            });
+
+            recognition.onstart = () => { isRecording = true; micBtn.classList.add('active'); setVisState('listening'); };
+            recognition.onresult = (e) => { document.getElementById('user-input').value = e.results[0][0].transcript; };
+            recognition.onend = () => { isRecording = false; micBtn.classList.remove('active'); setVisState('idle'); };
+        } else {
+            micBtn.style.display = 'none';
+        }
+
+        // ================= CHAT & BACKEND INTEGRATION =================
+        const aiVis = document.getElementById('ai-vis');
+        function setVisState(state) {
+            aiVis.className = `hollow-wave ${state}`;
+        }
+
+        function fillInput(text) { document.getElementById('user-input').value = text; }
+        function handleEnter(e) { if(e.key === 'Enter') sendMessage(); }
+
+        async function typeWriter(text, element) {
+            element.innerHTML = '';
+            for(let i=0; i<text.length; i++) {
+                element.innerHTML += text.charAt(i);
+                await new Promise(r => setTimeout(r, 15));
+            }
+        }
+
+        function appendMessage(sender, text, category = '') {
+            const box = document.getElementById('chat-box');
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `msg ${sender}`;
+            
+            if(sender === 'ai') {
+                msgDiv.innerHTML = `<div class="ai-category">${category}</div><div class="text-content"></div>`;
+                box.appendChild(msgDiv);
+                typeWriter(text, msgDiv.querySelector('.text-content'));
+            } else {
+                msgDiv.innerText = text;
+                box.appendChild(msgDiv);
+            }
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const inputEl = document.getElementById('user-input');
+            const text = inputEl.value.trim();
+            if(!text && !base64Image) return;
+
+            appendMessage('user', text || "[Image Uploaded]");
+            inputEl.value = '';
+            setVisState('processing');
+
+            const payload = {
+                text: text,
+                image: base64Image,
+                language: currentLang,
+                voice_id: currentVoice
+            };
+
+            // Clear vision portal after sending
+            base64Image = null;
+            imgPreview.style.display = 'none';
+            dropText.style.display = 'block';
+
+            try {
+                const response = await fetch('http://127.0.0.1:5000/ask-globallocaldub', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                const data = await response.json();
+                setVisState('speaking');
+                
+                appendMessage('ai', data.response, data.category);
+
+                if(data.audio) {
+                    const audio = new Audio("data:audio/mp3;base64," + data.audio);
+                    audio.play();
+                    audio.onended = () => setVisState('idle');
+                } else {
+                    setTimeout(() => setVisState('idle'), 2000);
+                }
+
+            } catch (err) {
+                console.error(err);
+                appendMessage('ai', 'Error connecting to the backend servers.', 'System Error');
+                setVisState('idle');
+            }
+        }
+
+        async function resetSession() {
+            await fetch('http://localhost:5000/reset-session', { method: 'POST' });
+            document.getElementById('chat-box').innerHTML = '';
+            appendMessage('ai', 'Session memory has been reset. Ready for a new script.', 'System');
+        }
+    </script>
+</body>
+</html>
